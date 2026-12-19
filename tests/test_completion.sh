@@ -1,11 +1,15 @@
 #!/bin/zsh
-# usage: tests/test_completion.sh
-# Task completion end to end, with no models and no herdr: a fake `herdr` on PATH plays the agents,
-# and the test writes reports and runs the exact finish.sh line from each prompt. One PASS/FAIL line per check.
+# usage: tests/test_completion.sh [herdr|hc]     no argument: both
+# Task completion end to end, with no models and no Herdr: a fake `herdr` (Herdr TUI) or a fake `hc` (Herdr app) on PATH
+# plays the agents, and the test writes reports and runs the exact finish.sh line from each prompt.
+# One PASS/FAIL line per check.
 set -u
+[ $# -eq 0 ] && { $0 herdr; a=$?; $0 hc; b=$?; exit $((a || b)); }
+BACKEND=$1; echo "== backend: $BACKEND"
 S=${0:A:h}/../skills/herdr-fleet/scripts
 TMP=$(mktemp -d); trap 'rm -rf $TMP' EXIT
-export FAKE=$TMP/fake R=$TMP/run PATH=$TMP/bin:$PATH IDLE_S=2 POLL_S=0.2 PROMPT_SETTLE_S=0
+export FAKE=$TMP/fake R=$TMP/run PATH=$TMP/bin:$PATH IDLE_S=2 POLL_S=0.2 PROMPT_SETTLE_S=0 SEND_WAIT_S=1
+unset FLEET_BACKEND HERDR_ENV HC_TERMINAL_ID  # the pin decides, not the terminal this test runs in
 mkdir -p $FAKE $TMP/bin $R/reports
 cat > $TMP/bin/herdr <<'EOF'
 #!/bin/zsh
@@ -22,8 +26,25 @@ case "$1 $2" in
   *) echo "fake herdr: unhandled: $*" >&2; exit 1;;
 esac
 EOF
-chmod +x $TMP/bin/herdr
-echo 'export HERDR_SOCKET_PATH=/dev/null HERDR_WORKSPACE_ID=w1 HERDR_TAB_ID=w1:t1 HERDR_PANE_ID=w1:p0' > $R/herdr.env
+cat > $TMP/bin/hc <<'EOF'
+#!/bin/zsh
+# fake hc: an agent is a live terminal while $FAKE/<name>.status exists; a plain shell terminal while $FAKE/pane-<name> exists
+case $1 in
+  get) if [ -f $FAKE/$2.status ]; then printf '{"state":"live","status":{"app":"x","state":"%s"}}\n' "$(cat $FAKE/$2.status)"
+       elif [ -f "$FAKE/pane-$2" ]; then echo '{"state":"live","status":null}'; else exit 3; fi;;
+  wait) sleep 0.1;;
+  read) cat $FAKE/$2.screen 2>/dev/null;;
+  send) # send --json <name> <text>
+    if [ -f "$FAKE/pane-$3" ]; then print -r -- "$4" >> "$FAKE/pane-$3.runs"; echo '{"started":null}'; exit 0; fi
+    [ -f $FAKE/$3.hang ] && sleep 3; print -r -- "$4" >> $FAKE/$3.prompts
+    if [ -f $FAKE/$3.stall ]; then echo '{"started":false}'; else echo '{"started":true}'; fi;;
+  keys) print -r -- "${@:3}" >> $FAKE/$2.keys; [ -f $FAKE/$2.stuck ] || rm -f $FAKE/$2.screen;;
+  *) echo "fake hc: unhandled: $*" >&2; exit 1;;
+esac
+EOF
+chmod +x $TMP/bin/herdr $TMP/bin/hc
+if [ $BACKEND = hc ]; then echo 'export FLEET_BACKEND=hc' > $R/herdr.env
+else echo 'export HERDR_SOCKET_PATH=/dev/null HERDR_WORKSPACE_ID=w1 HERDR_TAB_ID=w1:t1 HERDR_PANE_ID=w1:p0' > $R/herdr.env; fi
 
 passed=0; failed=0
 ok() { echo "PASS $1"; passed=$((passed+1)); }
@@ -161,6 +182,12 @@ work g2 1; finish g2 1
 c=$(R=$R $S/collect.sh); code=$?
 [ $code = 0 ] && ok done-replacement-opens-gate || bad done-replacement-opens-gate "exit $code"
 has replaced-row-keeps-history "| g1 | 1 | replaced by g2#1 |" "$c"
+
+echo "-- session.py picks the Herdr it runs in"
+pick() { env -u R "$@" $S/session.py 2>/dev/null; }  # no R: nothing is pinned
+[ "$(pick HC_TERMINAL_ID=t1)" = "export FLEET_BACKEND=hc" ] && ok app-terminal-picks-hc || bad app-terminal-picks-hc "$(pick HC_TERMINAL_ID=t1)"
+[ "$(pick HERDR_ENV=1 HC_TERMINAL_ID=t1)" != "export FLEET_BACKEND=hc" ] && ok herdr-pane-in-app-picks-herdr || bad herdr-pane-in-app-picks-herdr "picked hc"
+[ "$(pick HERDR_ENV=1 FLEET_BACKEND=hc)" = "export FLEET_BACKEND=hc" ] && ok env-forces-backend || bad env-forces-backend "$(pick HERDR_ENV=1 FLEET_BACKEND=hc)"
 
 echo "$passed passed, $failed failed"
 [ $failed = 0 ]

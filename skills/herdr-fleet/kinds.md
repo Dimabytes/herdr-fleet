@@ -1,6 +1,6 @@
 # Agent kinds
 
-Per-kind behaviour and permission flags. Read the entries for the kinds you are about to launch; skip the rest.
+Per-kind behaviour and permission flags. Read the entries for the kinds you are about to launch; skip the rest. They hold for the Herdr TUI and the Herdr app unless an entry says otherwise.
 
 Contents: cursor, codex, claude, devin, grok, command-code (headless), permission rule.
 
@@ -10,7 +10,7 @@ Contents: cursor, codex, claude, devin, grok, command-code (headless), permissio
 
 ## codex
 
-`--approve-for-me` routes each command through a reviewer model and the sandbox still confines writes; it is not the `--dangerously-bypass-…` mode. Pass `-c` overrides (reasoning effort, service tier) in `args`; user `config.toml` may set different defaults. Confirm the settings in the welcome card. `launch.sh` adds a `-c projects=...trust_level="trusted"` override for the run dir's repo, so codex skips its "Trust this folder?" dialog (session only, not saved). Self-updates on start (see Gotchas in SKILL.md). A new prompt in the same session keeps context.
+`--approve-for-me` routes each command through a reviewer model and the sandbox still confines writes; it is not the `--dangerously-bypass-…` mode. Pass `-c` overrides (reasoning effort, service tier) in `args`; user `config.toml` may set different defaults. Confirm the settings in the welcome card. `launch.sh` adds a `-c projects=...trust_level="trusted"` override for the run dir's repo, so codex skips its "Trust this folder?" dialog (session only, not saved). In the Herdr app `launch.sh` also adds `--no-daemon`: without it codex runs its commands in a shared server, outside its terminal. Self-updates on start (see Gotchas in SKILL.md). A new prompt in the same session keeps context.
 
 ## claude
 
@@ -30,7 +30,7 @@ Long shell commands run as background tasks. Then herdr reports `done` while the
 
 ## command-code (headless)
 
-`kind: "command-code"` is not a herdr agent kind, so herdr cannot see its state. Instead, each task is one `cmd -p` run in the agent's pane:
+`kind: "command-code"` is not a herdr agent kind, so herdr cannot see its state. Instead, each task is one `cmd -p` run in the agent's pane (Herdr app: in a plain shell terminal named after the agent, which `launch.sh` starts):
 
 - `launch.sh` only records the pane and args in `$R/work/<name>/`. No herdr agent starts.
 - `prompt.sh <name> "<task>"` writes the task to `$R/work/<name>/prompt-<n>.txt` and runs `command-code-run.sh` in the pane. Run 1 names the session `<name>` (`-n`); later runs resume it (`-r`), so follow-ups keep context.

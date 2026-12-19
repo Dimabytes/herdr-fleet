@@ -3,6 +3,7 @@
 # Re-tiles every pane of tab <tab-label> in $HERDR_WORKSPACE_ID into an even grid: max 3 per row, oldest pane first.
 # --new first adds an empty shell pane (creates the tab in $R if it is missing) and prints its id for launch.sh.
 # herdr has no re-tile command: panes are parked in a temp tab and moved back. Agents keep running.
+# Herdr app (FLEET_BACKEND=hc): no panes to prepare. --new prints the placeholder `app`; without it nothing happens.
 import fcntl, json, math, os, shlex, subprocess, sys, tempfile
 
 label, new = sys.argv[1], "--new" in sys.argv[2:]
@@ -13,6 +14,9 @@ sys.stderr.write(env.stderr)
 env.returncode == 0 or sys.exit(env.returncode)
 # parse like the shell scripts' eval: a hand-written pin may have several export lines, quotes or comments
 os.environ.update(kv.split("=", 1) for kv in shlex.split(env.stdout, comments=True) if "=" in kv)
+if os.environ.get("FLEET_BACKEND") == "hc":  # Herdr app: launch.sh gives each agent its own tab, so there is nothing to tile
+    new and print("app")  # a placeholder for launch.sh's <pane> argument
+    sys.exit()
 ws, cwd = os.environ["HERDR_WORKSPACE_ID"], os.environ.get("R", os.getcwd())
 lock = open(os.path.join(tempfile.gettempdir(), f"herdr-fleet-grid-{ws}-{label}.lock"), "w")
 fcntl.flock(lock, fcntl.LOCK_EX)  # several watchers may close panes at once

@@ -1,17 +1,26 @@
 ---
 name: herdr-fleet
-description: Runs several coding agents in parallel in Herdr panes, each reporting through a file, and wakes the orchestrator when each agent marks its task done. Agents come from a per-project config, so any mix of supported CLIs (Claude, Codex, Cursor, Devin, Grok, command-code) works. Use when the user asks to orchestrate several models or agents via herdr, spawn N agents in herdr panes, fan out a review, cross-check one question on different models, or split a big investigation across agents.
+description: Runs several coding agents in parallel in Herdr (panes of the Herdr TUI or tabs of the Herdr desktop app), each reporting through a file, and wakes the orchestrator when each agent marks its task done. Agents come from a per-project config, so any mix of supported CLIs (Claude, Codex, Cursor, Devin, Grok, command-code) works. Use when the user asks to orchestrate several models or agents via herdr, spawn N agents in herdr panes, fan out a review, cross-check one question on different models, or split a big investigation across agents.
 ---
 
 # Herdr fleet
 
-**HARD RULE, STEP 1: load the `herdr` skill (Skill tool) before anything else.** Do it before you read the config, write files, or run any script. The fleet scripts do not replace it: it holds the CLI rules this skill assumes. No exceptions, even if you plan no direct `herdr` calls.
+**HARD RULE, STEP 1: find which Herdr you run in and read its manual before anything else.** Do it before you read the config, write files, or run any script. The fleet scripts do not replace the manual: it holds the CLI rules this skill assumes. No exceptions, even if you plan no direct calls.
+
+| You run in | Check | Manual | CLI |
+| --- | --- | --- | --- |
+| Herdr TUI, the terminal multiplexer | `HERDR_ENV` is `1` | load the `herdr` skill (Skill tool) | `herdr` |
+| Herdr app, the desktop app on herdr-core | `HERDR_ENV` is not `1` and `HC_TERMINAL_ID` is set | run `hc --skill` and read its output | `hc` |
+
+`hc --skill` prints the manual of the installed herdr-core, so the app needs no extra skill. If neither check passes, say that you are not running inside Herdr and stop.
+
+The fleet scripts are the same for both and pick the CLI themselves. The sections below are written for the Herdr TUI. [Herdr app: what differs](#herdr-app-what-differs) lists the changes for the app.
 
 ## Run order
 
 Copy into your todo list. Each step names the section that holds its rules.
 
-1. Load the `herdr` skill and check `HERDR_ENV` (above).
+1. Find your Herdr and read its manual (above).
 2. Pick a persistent run dir `$R`, scaffold it, and pin the session (Files, not chat; Session pin).
 3. Read `.herdr-fleet.config.json` and pick agents (Agents). For each kind you launch, read its entry in [kinds.md](kinds.md).
 4. Write `$R/00-context.md` with the hard rules, then one brief per agent (Files, not chat).
@@ -26,6 +35,20 @@ Before any `herdr` command: `test "${HERDR_ENV:-}" = 1`. Never run bare `herdr` 
 
 Scripts: `S` is the `scripts/` directory of this skill, as an absolute path. Installed with `npx skills add -g` it is `~/.agents/skills/herdr-fleet/scripts`; from a repo checkout it is `skills/herdr-fleet/scripts`. Check it exists before you use it. Every `$S/...` below uses it.
 
+## Herdr app: what differs
+
+Skip this section in the Herdr TUI. In the app, every script call in this skill stays the same. These points change:
+
+- **One tab per agent, no panes.** `grid.py <tab-label> --new` prints the placeholder `app`. Pass it to `launch.sh` as `<pane>`. `launch.sh` starts the agent in its own terminal and gives it a tab in your space, named after the agent. A shared tab is not used: the app halves the last pane for each new one, so the sixth agent gets 3 columns. The grid, re-tile and 10-pane rules in Layout do not apply.
+- **The agent name is the address.** For your own checks: `hc ls --table`, `hc get <name>`, `hc read <name> --lines 0` (its screen), `hc keys <name> <key>...`. The prefix `source $R/herdr.env;` is not needed.
+- **The pin** in `$R/herdr.env` is one line, `export FLEET_BACKEND=hc`. There is no session to search, so `session.py` cannot fail with a tie.
+- **Kinds.** The app has no kind list. `launch.sh` takes the same kind names and runs the CLI's command (`cursor` runs `cursor-agent`). It starts the command through your interactive login shell, so the agent gets the environment of a normal terminal.
+- **Status.** An agent at a startup dialog (trust, login) can have no status in hc. `launch.sh` then waits 15 s and prints a note: read that agent's screen before you send a task. Completion never depends on status; it is the `done-<n>` file.
+- **Lifetime.** Agents outlive the orchestrator, like panes. `cleanup.sh --close` ends them. It closes a terminal only if it carries the label `fleet.run` of this run.
+- **Wake-ups.** `watch.sh` raises no notification: the app marks a done or blocked agent in its sidebar and tab bar. Agents start with `--no-notify`, so hc types no notes into your prompt. A task reaches the agent wrapped as `<hc from="tN">...</hc>`.
+- **Blocked agent.** `hc send` refuses it, so `prompt.sh` fails. Read the screen and ask the user. Do not use `hc send --force`.
+- Never run `hc server stop` or `hc server restart`: they affect every terminal of the user.
+
 ## Agents
 
 The agent list lives in `.herdr-fleet.config.json` in the project root (git top level), not in this skill. Each project has its own. Run `$S/launch.sh` from inside the project repo: on first use it creates the file from `herdr-fleet.config.example.json`. Outside a git repo it stops, so the config is never written to the wrong place.
@@ -34,7 +57,7 @@ The agent list lives in `.herdr-fleet.config.json` in the project root (git top 
 | field         | meaning                                                          |
 | ------------- | ---------------------------------------------------------------- |
 | key           | agent name the user says: "run it on codex-sol and cursor-grok"  |
-| `kind`        | `herdr agent start --kind` value, or `command-code` (see below)  |
+| `kind`        | `herdr agent start --kind` value, or `command-code` (see below). The Herdr app takes the same names |
 | `model`       | optional. Passed as `--model <model>`. Omit it to use the CLI's own default |
 | `model_flag`  | optional. Flag used for the model, if the CLI does not take `--model` (`-m` is already used for command-code, opencode, gemini) |
 | `args`        | extra CLI args, one array item per argv item                     |
@@ -128,9 +151,9 @@ Hard rules to put in `00-context.md` (adapt to the task):
 One background watcher per agent. Start it with the shell tool in background mode (`run_in_background`), never as a foreground loop:
 `R=... $S/watch.sh <name> [task#] [timeout_s]`
 It waits for one task: the number `prompt.sh` printed, by default the agent's latest task when the watcher starts. A later task or a late `finish.sh` of an older task never closes it; only a task sent with `--replaces <name>:<n>` does.
-It exits on DONE (`done-<n>` exists; checked first, so a watcher started late, restarted, or started after the pane closed still sees it; it blocks on `herdr agent wait` with a 10 s timeout, so it wakes within ~10 s),
+It exits on DONE (`done-<n>` exists; checked first, so a watcher started late, restarted, or started after the pane closed still sees it; it blocks on the agent wait of `herdr` or `hc` with a 10 s timeout, so it wakes within ~10 s),
 IDLE (agent not working, no busy marker on screen, report unchanged 10 min, no finish: read the report, then nudge with `--raw`), BLOCKED, GONE, TIMEOUT (default 90 min), EXITED (command-code only), or REPLACED (a later task took it over with `--replaces`).
-Each exit also raises a herdr notification (`fleet <name> #<n>`), so the user sees it without watching the tab.
+In the Herdr TUI each exit also raises a herdr notification (`fleet <name> #<n>`), so the user sees it without watching the tab.
 That wakes you. No polling in between.
 
 Recovery is your job. If a watcher dies, start it again with the same task number. If the agent dies before it finishes, start a fresh agent and send it `prompt.sh <new> --replaces <old>:<n> "<task>"`. The task holds "Continue task #n of <old>", the text from `$R/work/<old>/prompt-<n>.txt`, and the path of its partial report. `--replaces` writes `replaced-<n>` in the old agent's work dir, so the index keeps its row (`replaced by <new>#<m>`) and the gate waits for the new task. Without it the old task stays open and `collect.sh` fails.

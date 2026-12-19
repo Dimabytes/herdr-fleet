@@ -5,9 +5,9 @@
 # Lists can be long (devin: hundreds): filter with grep -i. Pass an id to launch.sh with MODEL=<id>. CLIs with no listing command print a pointer instead.
 kinds=("$@")
 [ ${#kinds} -eq 0 ] && kinds=(cursor codex claude devin command-code opencode pi grok gemini kimi)
-bin() { case $1 in cursor) echo cursor-agent;; command-code) echo cmd;; *) echo $1;; esac; }
+source ${0:A:h}/backend.sh  # be_bin
 for k in $kinds; do
-  b=$(bin $k); command -v $b >/dev/null || { [ $# -gt 0 ] && echo "== $k\n(not installed: $b)"; continue; }
+  b=$(be_bin $k); command -v $b >/dev/null || { [ $# -gt 0 ] && echo "== $k\n(not installed: $b)"; continue; }
   echo "== $k"
   case $k in
     cursor) cursor-agent --list-models 2>&1 | sed -n 's/^\([A-Za-z0-9._-]*\) - \(.*\)$/\1  \2/p';;

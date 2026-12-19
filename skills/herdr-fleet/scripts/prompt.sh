@@ -11,9 +11,10 @@
 # devin shows "Press Enter to send queued messages now"; cursor holds a follow-up in a "follow-ups" frame until the
 # whole task ends ("enter steer": Enter delivers it at the next step); claude shows "ctrl+enter to send now" and
 # delivers on Ctrl+X Ctrl+S (the same action, plain control bytes). If the marker stays, the last line says QUEUED.
-# command-code (headless): each task is a new `cmd -p` run in the agent's pane.
+# command-code (headless): each task is a new `cmd -p` run in the agent's pane (Herdr app: its shell terminal).
 : ${R:?set R to the run dir}; R=${R:a}  # absolute: panes and command-code-run.sh resolve it from another cwd
 E=$(${0:A:h}/session.py) || exit 1; eval "$E"  # this agent's own herdr session, pinned in $R/herdr.env
+source ${0:A:h}/backend.sh
 N=$1; shift
 RAW=0; SLUG=; REP=
 while :; do
@@ -52,34 +53,33 @@ fi
 mark() { [ -z "$REP" ] || print -r -- "$N#$n" > $R/work/${REP%:*}/replaced-${REP#*:}; }
 if [ $CC = 1 ]; then
   # nothing reached the agent when the pane is gone, so this number is safe to reuse
-  herdr pane run $(cat $W/pane) "R=${(q)R} ${(q)${0:A:h}}/command-code-run.sh $N $n" >/dev/null || { print -r -- $((n-1)) > $W/run; echo "pane gone: task $n not started" >&2; exit 1; }
+  be_shell_run $(cat $W/pane) "R=${(q)R} ${(q)${0:A:h}}/command-code-run.sh $N $n" || { print -r -- $((n-1)) > $W/run; echo "pane gone: task $n not started" >&2; exit 1; }
   mark
   echo "task #$n started (command-code); report: $F; wait: R=$R watch.sh $N $n"
   exit 0
 fi
 # a TUI that is still loading can drop a prompt (seen with devin); --wait reports it as agent_prompt_stalled, so resend once
-status() { herdr agent get $N | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["agent"]["agent_status"])'; }
-send() { herdr agent prompt $N "$TEXT" --wait --until working --until blocked --timeout 20000 >/dev/null; }
+send() { be_send_started $N "$TEXT"; }
 # a failed send may still have reached the agent, so the number stays taken; send-failed-<n> tells collect.sh
 fail() { [ $RAW = 0 ] && : > $W/send-failed-$n; echo "prompt failed for $N (see error above)" >&2; exit 1; }
 Q_ENTER='send queued messages|enter steer|─ follow-ups ─'  # devin, cursor: Enter delivers
 Q_CLAUDE='ctrl\+enter to send now'                          # claude: Ctrl+X Ctrl+S delivers
-screen() { herdr agent read $N --source visible --lines 60 2>/dev/null; }
+screen() { be_screen $N 60; }
 queued() { screen | grep -qE "$Q_ENTER|$Q_CLAUDE"; }
 flush() {
   local i s
   for i in 1 2 3 4; do
     s=$(screen)
-    if grep -qE "$Q_CLAUDE" <<< "$s"; then herdr agent send-keys $N ctrl+x ctrl+s >/dev/null
-    elif grep -qE "$Q_ENTER" <<< "$s"; then herdr agent send-keys $N enter >/dev/null
+    if grep -qE "$Q_CLAUDE" <<< "$s"; then be_keys $N ctrl+x ctrl+s
+    elif grep -qE "$Q_ENTER" <<< "$s"; then be_keys $N enter
     else return 0; fi
     sleep ${PROMPT_SETTLE_S:-4}
   done
   ! queued
 }
-if [ "$(status)" = working ]; then
+if [ "$(be_status $N)" = working ]; then
   # a working agent queues the prompt and may never report a new state: a resend would queue it twice
-  herdr agent prompt $N "$TEXT" >/dev/null || fail
+  be_send $N "$TEXT" || fail
 else
   # an agent that waits for a background command can look idle and still queue the prompt: then do not resend
   send || queued || { sleep 5; send; } || queued || fail
@@ -88,5 +88,5 @@ mark
 sleep ${PROMPT_SETTLE_S:-4}
 flush; Q=$?
 [ $RAW = 0 ] && echo "task #$n sent; report: $F; wait: R=$R watch.sh $N $n"
-status
+be_status $N
 [ $Q = 0 ] || echo "QUEUED $N: the message is still in the agent's queue after 4 tries. Read its screen before you continue."
