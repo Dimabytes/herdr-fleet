@@ -1,8 +1,9 @@
 #!/bin/zsh
-# usage: [MODEL=<id>] R=<run dir> launch.sh <name> <pane> <agent|kind> [extra agent args...]
+# usage: [MODEL=<id>] [EFFORT=<level>] R=<run dir> launch.sh <name> <pane> <agent|kind> [extra agent args...]
 # <agent> is a key in .herdr-fleet.config.json in the project root (created from herdr-fleet.config.example.json if missing).
 # If it is not a key but is a herdr agent kind (see `herdr agent start --help`) or command-code, that CLI starts with its own defaults.
 # The model is optional: MODEL=<id> overrides the config, and with no model at all the CLI picks its default.
+# EFFORT=<low|medium|high|xhigh|max> overrides the reasoning/effort flag for claude (--effort), codex (-c model_reasoning_effort=...), and grok (--effort).
 # Find current ids with models.sh. Starts: <kind> [--model <model>] <config args> <extra args>. Send the task with prompt.sh.
 # Herdr app (FLEET_BACKEND=hc): <pane> is the placeholder grid.py prints and is not used. The agent gets a terminal named
 # <name> and starts through your interactive login shell, so it has the environment a pane shell has. With the app window
@@ -23,7 +24,28 @@ a=c.get(n) or ({"kind": n} if n in sys.argv[3].split() else None)
 a or sys.exit("unknown agent " + n + "; configured: " + ", ".join(c) + "; or use a herdr kind: " + sys.argv[3])
 kind=a["kind"]; model=os.environ.get("MODEL") or a.get("model")
 flag=a.get("model_flag") or ("-m" if kind in ("command-code", "opencode", "gemini") else "--model")
-print(kind, *([flag, model] if model else []), *a.get("args", []), sep="\n")' $CFG $AGENT "$KINDS command-code")"}) || exit 1
+args=list(a.get("args", []))
+effort=os.environ.get("EFFORT", "").strip()
+if effort:
+    if kind in ("claude", "grok"):
+        cleaned=[]; i=0
+        while i < len(args):
+            if args[i] in ("--effort", "--reasoning-effort") and i + 1 < len(args):
+                i += 2; continue
+            if args[i].startswith(("--effort=", "--reasoning-effort=")):
+                i += 1; continue
+            cleaned.append(args[i]); i += 1
+        args = cleaned + ["--effort", effort]
+    elif kind == "codex":
+        cleaned=[]; i=0
+        while i < len(args):
+            if args[i] == "-c" and i + 1 < len(args) and args[i + 1].startswith("model_reasoning_effort="):
+                i += 2; continue
+            cleaned.append(args[i]); i += 1
+        args = cleaned + ["-c", f"model_reasoning_effort=\"{effort}\""]
+    else:
+        print(f"note: EFFORT={effort} is not mapped for kind {kind}", file=sys.stderr)
+print(kind, *([flag, model] if model else []), *args, sep="\n")' $CFG $AGENT "$KINDS command-code")"}) || exit 1
 [ $BE = hc ] || herdr pane get $PANE >/dev/null 2>&1 || { echo "pane $PANE does not exist; check the id from grid.py" >&2; exit 1; }
 mkdir -p $R/briefs $R/reports $R/work/$N
 if [ $BE = hc ]; then

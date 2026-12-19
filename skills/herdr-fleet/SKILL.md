@@ -96,11 +96,11 @@ Auto-approve (cursor `--force`, devin `bypass`, grok `--always-approve`, command
 
 ```bash
 PANE=$(R=<run dir> $S/grid.py <tab-label> --new)
-[MODEL=<id>] R=<run dir> $S/launch.sh <name> $PANE <agent|kind> [extra agent args...]
+[MODEL=<id>] [EFFORT=<level>] R=<run dir> $S/launch.sh <name> $PANE <agent|kind> [extra agent args...]
 R=<run dir> $S/prompt.sh <name> [--slug <topic>] [--replaces <agent>:<n>] "<task>"   # prints: task #<n> sent; report: ...
 ```
 
-`launch.sh` cd's the pane to `$R` (stray relative writes land there, not in the code repo), looks up `<agent>` in the config (or accepts a bare kind) and starts it. It does not send a task. For a research run, send the standard prompt:
+`launch.sh` cd's the pane to `$R` (stray relative writes land there, not in the code repo), looks up `<agent>` in the config (or accepts a bare kind) and starts it. `EFFORT=<low|medium|high|xhigh|max>` overrides the config's effort flag for `claude` (`--effort`), `codex` (`-c model_reasoning_effort="..."`), and `grok` (`--effort`). It does not send a task. For a research run, send the standard prompt:
 
 ```text
 You are agent '<name>'. Read fully: $R/00-context.md, then $R/briefs/<name>.md. Do the brief. Scratch files go to $R/work/<name>/.
