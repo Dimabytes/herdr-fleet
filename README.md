@@ -46,7 +46,7 @@ The skill finds the Herdr it runs in by itself: `HERDR_ENV=1` means Herdr TUI, `
 ## Agents
 
 The skill does not hardcode models. It reads `.herdr-fleet.config.json` in the project root, so each project has its own agents.
-On first launch in a project the skill copies [`herdr-fleet.config.example.json`](skills/herdr-fleet/herdr-fleet.config.example.json) there. It has one entry per model (claude opus and sonnet, codex luna, sol and astra, cursor grok and composer). Keep only the agents you have installed.
+Create it once per project: copy [`herdr-fleet.config.example.json`](skills/herdr-fleet/herdr-fleet.config.example.json) there. The skill does not create it: without the file `launch.sh` stops with an error. The example has one entry per model (claude opus and sonnet, codex luna, sol and astra, cursor grok and composer). Keep only the agents you have installed.
 
 Model ids drift. `scripts/models.sh` asks each installed CLI for its live model list: use it to fix a stale id. `MODEL=<id> launch.sh ...` overrides the model at launch time. You can also launch a bare kind (`launch.sh <name> <pane> codex`) with no config entry at all.
 

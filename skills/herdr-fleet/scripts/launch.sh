@@ -1,6 +1,6 @@
 #!/bin/zsh
 # usage: [MODEL=<id>] [EFFORT=<level>] R=<run dir> launch.sh <name> <pane> <agent|kind> [extra agent args...]
-# <agent> is a key in .herdr-fleet.config.json in the project root (created from herdr-fleet.config.example.json if missing).
+# <agent> is a key in .herdr-fleet.config.json in the project root (git top level of the current directory). No config there: it stops and creates nothing.
 # If it is not a key but is a herdr agent kind (see `herdr agent start --help`) or command-code, that CLI starts with its own defaults.
 # The model is optional: MODEL=<id> overrides the config, and with no model at all the CLI picks its default.
 # EFFORT=<low|medium|high|xhigh|max> overrides the reasoning/effort flag for claude (--effort), codex (-c model_reasoning_effort=...), and grok (--effort).
@@ -15,7 +15,7 @@ source ${0:A:h}/backend.sh
 set -o pipefail  # a failed herdr start must fail the script, not just print ERR
 TOP=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "run launch.sh from inside the project repo (the config lives at its top level)" >&2; exit 1; }
 CFG=$TOP/.herdr-fleet.config.json
-[ -f $CFG ] || { cp ${0:A:h}/../herdr-fleet.config.example.json $CFG; echo "created $CFG from example, check the agents"; }
+[ -f $CFG ] || { echo "no fleet config at $CFG. Run launch.sh from the repo that holds the config. Only for a new project: copy ${0:A:h:h}/herdr-fleet.config.example.json there and keep the agents you have." >&2; exit 1; }
 N=$1; PANE=$2; AGENT=$3; shift 3
 if [ $BE = hc ]; then KINDS=$HC_KINDS; else KINDS=$(herdr agent start --help 2>/dev/null | sed -n 's/.*possible values: //p' | tr -d '[],'); fi
 A=(${(f)"$(python3 -c 'import json,sys,os

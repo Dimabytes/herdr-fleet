@@ -51,7 +51,7 @@ Skip this section in the Herdr TUI. In the app, every script call in this skill 
 
 ## Agents
 
-The agent list lives in `.herdr-fleet.config.json` in the project root (git top level), not in this skill. Each project has its own. Run `$S/launch.sh` from inside the project repo: on first use it creates the file from `herdr-fleet.config.example.json`. Outside a git repo it stops, so the config is never written to the wrong place.
+The agent list lives in `.herdr-fleet.config.json` in the project root (git top level), not in this skill. Each project has its own. Run `$S/launch.sh` from inside the repo that holds the config. If the config is missing, or you are outside a git repo, it stops and creates nothing. Then check first that you are in the right repo: the code you work on can live in another repo than the config. Create the config only when the user asks for it: copy `herdr-fleet.config.example.json` to the project root and keep the installed agents.
 
 
 | field         | meaning                                                          |
